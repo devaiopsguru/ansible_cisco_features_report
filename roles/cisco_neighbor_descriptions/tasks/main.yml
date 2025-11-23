@@ -1,0 +1,168 @@
+---
+# tasks file for cisco_neighbor_descriptions
+
+# -------------------------------
+# Gather neighbor information
+# -------------------------------
+- name: Gather CDP neighbors
+  cisco.ios.ios_command:
+    commands:
+      - show cdp neighbors detail
+  register: cdp_detail
+  ignore_errors: yes
+
+- name: Gather LLDP neighbors
+  cisco.ios.ios_command:
+    commands:
+      - show lldp neighbors detail
+  register: lldp_detail
+  ignore_errors: yes
+
+# -------------------------------
+# Parse CDP neighbors safely
+# -------------------------------
+- name: Extract CDP neighbor tuples
+  set_fact:
+    cdp_neighbors: "{{ cdp_detail.stdout[0] | default('') |
+      regex_findall('Device ID:\\s*(.*?)\\n[\\s\\S]*?Interface:\\s*(\\S+),\\s*Port ID \\(outgoing port\\):\\s*(\\S+)', multiline=True) }}"
+  when: cdp_detail is defined and cdp_detail.stdout is defined
+  failed_when: false
+
+- name: Build CDP neighbor dicts
+  set_fact:
+    cdp_dicts: []
+- name: Convert CDP tuples to dicts
+  set_fact:
+    cdp_dicts: "{{ cdp_dicts + [ {
+      'device_id': item.0,
+      'local_interface': (item.1 | regex_replace('Ethernet', 'Et')),
+      'remote_interface': item.2
+    } ] }}"
+  loop: "{{ cdp_neighbors | default([]) }}"
+  when: cdp_neighbors | length > 0
+
+# -------------------------------
+# Parse LLDP neighbors safely
+# -------------------------------
+- name: Extract LLDP neighbor tuples
+  set_fact:
+    lldp_neighbors_raw: "{{ lldp_detail.stdout[0] | default('') |
+      regex_findall('Local Port id:\\s*(\\S+)[\\s\\S]*?(?:System Name:\\s*(.*?)\\n|Chassis id:\\s*(\\S+))[\\s\\S]*?Port id:\\s*(\\S+)', multiline=True, ignorecase=True) }}"
+  when: lldp_detail is defined and lldp_detail.stdout is defined
+  failed_when: false
+
+- name: Build LLDP neighbor dicts
+  set_fact:
+    lldp_dicts: []
+- name: Convert LLDP tuples to dicts
+  set_fact:
+    lldp_dicts: "{{ lldp_dicts + [ {
+      'device_id': (item.1 if (item.1 | default(''))|length > 0 else item.2),
+      'local_interface': (item.0 | regex_replace('Ethernet', 'Et')),
+      'remote_interface': item.3
+    } ] }}"
+  loop: "{{ lldp_neighbors_raw | default([]) }}"
+  when: lldp_neighbors_raw | length > 0
+
+# -------------------------------
+# Build neighbor map (LLDP wins)
+# -------------------------------
+- name: Build CDP neighbor map
+  set_fact:
+    cdp_map: "{{ dict(
+                 cdp_dicts | map(attribute='local_interface') |
+                 zip(cdp_dicts | map('combine', {'protocol':'CDP'}))
+               ) }}"
+  when: cdp_dicts | length > 0
+
+- name: Build LLDP neighbor map
+  set_fact:
+    lldp_map: "{{ dict(
+                 lldp_dicts | map(attribute='local_interface') |
+                 zip(lldp_dicts | map('combine', {'protocol':'LLDP'}))
+               ) }}"
+  when: lldp_dicts | length > 0
+
+- name: Merge neighbor maps (LLDP overwrites CDP)
+  set_fact:
+    neighbor_map: "{{ (cdp_map | default({})) | combine(lldp_map | default({})) }}"
+
+- name: Warn if no neighbors found
+  debug:
+    msg: "No CDP/LLDP neighbors discovered on this device."
+  when: neighbor_map | default({}) | length == 0
+
+# -------------------------------
+# Construct interface descriptions
+# -------------------------------
+- name: Build description updates list
+  set_fact:
+    description_updates: []
+- name: Populate description updates
+  set_fact:
+    description_updates: "{{ description_updates + [ {
+      'local_interface': item.key,
+      'description': 'Connected to ' ~ item.value.remote_interface ~ ' on ' ~ item.value.device_id,
+      'protocol': item.value.protocol
+    } ] }}"
+  with_dict: "{{ neighbor_map | default({}) }}"
+  when: neighbor_map | length > 0
+
+# -------------------------------
+# Collect current interface descriptions safely
+# -------------------------------
+- name: Get interface descriptions
+  cisco.ios.ios_command:
+    commands:
+      - show interfaces description
+  register: iface_descriptions
+  ignore_errors: yes
+
+- name: Extract interface description matches
+  set_fact:
+    matches: "{{ iface_descriptions.stdout[0] | default('') |
+                regex_findall('^(\\S+)\\s+\\S+\\s+\\S+\\s*(.*)$', multiline=True) }}"
+  when: iface_descriptions is defined and iface_descriptions.stdout is defined
+  failed_when: false
+
+- name: Build current description map
+  set_fact:
+    current_desc_map: "{{ dict(matches | map('first') | zip(matches | map('last'))) }}"
+  when: matches is defined
+  failed_when: false
+
+- name: Warn if no interface descriptions found
+  debug:
+    msg: "No interface descriptions available on this device."
+  when: current_desc_map | default({}) | length == 0
+
+# -------------------------------
+# Filter only changes
+# -------------------------------
+- name: Compute apply_updates list
+  set_fact:
+    apply_updates: "{{ apply_updates | default([]) + [ item ] }}"
+  loop: "{{ description_updates | default([]) }}"
+  when: (current_desc_map.get(item.local_interface, '') | string) != (item.description | string)
+
+# -------------------------------
+# Apply interface descriptions (idempotent)
+# -------------------------------
+- name: Set interface descriptions based on neighbors
+  cisco.ios.ios_config:
+    parents: "interface {{ item.local_interface }}"
+    lines:
+      - "description {{ item.description }}"
+  loop: "{{ apply_updates | default([]) }}"
+  when: apply_updates | default([]) | length > 0
+
+# -------------------------------
+# Summary
+# -------------------------------
+- name: Summary of description changes
+  debug:
+    msg: >-
+      {{
+        'Device ' ~ inventory_hostname ~
+        ': ' ~ (apply_updates | default([]) | length | string) ~ ' interfaces updated'
+      }}

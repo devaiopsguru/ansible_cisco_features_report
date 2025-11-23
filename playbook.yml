@@ -1,7 +1,7 @@
-- name: Fetch and parse Cisco IOS features
+- name: Update interface description from neighbors
   hosts: ios_devices
   gather_facts: no
   collections:
     - cisco.ios.ios
   roles:
-    - fetch_features
+    - cisco_neighbor_descriptions
