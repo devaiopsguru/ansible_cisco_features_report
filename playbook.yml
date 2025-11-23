@@ -1,0 +1,7 @@
+- name: Fetch and parse Cisco IOS features
+  hosts: ios_devices
+  gather_facts: no
+  collections:
+    - cisco.ios.ios
+  roles:
+    - fetch_features

@@ -1,0 +1,26 @@
+---
+# tasks file for fetch_featurres
+- name: Fetch running config from device
+  cisco.ios.ios_command:
+    commands: show running-config
+  register: run_cfg
+  ignore_errors: yes
+
+- name: Save running config to local file
+  copy:
+    content: "{{ run_cfg.stdout[0] | default('') }}"
+    dest: "configs/{{ inventory_hostname }}.cfg"
+  when: run_cfg is defined and run_cfg.stdout is defined
+
+- name: Parse running config with pyATS
+  delegate_to: localhost
+  run_once: false
+  vars:
+    cfg_file: "configs/{{ inventory_hostname }}.cfg"
+  script: "roles/fetch_features/templates/parse_features.py.j2 {{ cfg_file }}"
+  register: parsed_features
+  ignore_errors: yes
+
+- name: Summarize features per device
+  debug:
+    msg: "Device {{ inventory_hostname }} features: {{ parsed_features.stdout | default('Parsing failed') }}"
