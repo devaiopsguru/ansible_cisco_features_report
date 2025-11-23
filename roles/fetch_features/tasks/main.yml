@@ -1,5 +1,6 @@
 ---
-# tasks file for fetch_featurres
+# tasks file for fetch_features
+
 - name: Fetch running config from device
   cisco.ios.ios_command:
     commands: show running-config
@@ -21,6 +22,52 @@
   register: parsed_features
   ignore_errors: yes
 
-- name: Summarize features per device
+# -------------------------------
+# Pretty JSON output per device
+# -------------------------------
+- name: Summarize features per device (pretty JSON)
   debug:
-    msg: "Device {{ inventory_hostname }} features: {{ parsed_features.stdout | default('Parsing failed') }}"
+    msg: "{{ {
+      'device': inventory_hostname,
+      'features': (parsed_features.stdout | default('{}')) | from_json
+    } | to_nice_json }}"
+
+# -------------------------------
+# Save JSON summary per device
+# -------------------------------
+- name: Save features summary to JSON file
+  copy:
+    content: "{{ {
+      'device': inventory_hostname,
+      'features': (parsed_features.stdout | default('{}')) | from_json
+    } | to_nice_json }}"
+    dest: "reports/{{ inventory_hostname }}.json"
+
+# -------------------------------
+# Consolidate all devices into one report
+# -------------------------------
+- name: Build consolidated features list
+  set_fact:
+    features_summary: "{{ {
+      'device': inventory_hostname,
+      'features': (parsed_features.stdout | default('{}')) | from_json
+    } }}"
+
+- name: Save consolidated features report
+  copy:
+    content: "{{ ansible_play_batch | map('extract', hostvars, 'features_summary') | list | to_nice_json }}"
+    dest: "reports/all_features.json"
+  run_once: true
+  delegate_to: localhost
+
+- name: Analyze consolidated features and generate chart
+  analyze_features:
+    input_file: "reports/all_features.json"
+    output_chart: "reports/features_summary.png"
+
+- name: Show consolidated features summary on screen
+  command: cat reports/all_features.json
+  register: json_output
+
+- debug:
+    msg: "{{ json_output.stdout }}"
