@@ -1,0 +1,22 @@
+{
+    "device": "coresw02",
+    "features": {
+        "aaa": true,
+        "access-group": false,
+        "cdp": false,
+        "enable secret": true,
+        "glbp": false,
+        "ip name-server": false,
+        "lldp": false,
+        "logging": false,
+        "ntp": false,
+        "router bgp": false,
+        "router eigrp": false,
+        "router ospf": false,
+        "router rip": false,
+        "standby": false,
+        "username": true,
+        "vrf": false,
+        "vrrp": false
+    }
+}

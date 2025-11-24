@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+import sys, re, json
+
+cfg_file = sys.argv[1]
+features = [
+    "ntp", "logging", "ip name-server", "router bgp", "router eigrp",
+    "router ospf", "router rip", "standby", "vrrp", "glbp",
+    "cdp", "lldp", "username", "enable secret", "aaa", "vrf", "access-group"
+]
+
+results = {}
+try:
+    with open(cfg_file) as f:
+        data = f.read()
+    for feat in features:
+        pattern = re.compile(rf"^{feat}", re.MULTILINE)
+        results[feat] = bool(pattern.search(data))
+except Exception as e:
+    results["error"] = str(e)
+
+print(json.dumps(results))

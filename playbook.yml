@@ -1,0 +1,7 @@
+- name: Update interface description from neighbors
+  hosts: ios_devices
+  gather_facts: no
+  collections:
+    - cisco.ios.ios
+  roles:
+    - cisco_neighbor_descriptions

@@ -1,0 +1,20 @@
+---
+# defaults file for fetch_featurres
+features_to_check:
+  - ntp
+  - logging
+  - ip name-server
+  - router bgp
+  - router eigrp
+  - router ospf
+  - router rip
+  - standby
+  - vrrp
+  - glbp
+  - cdp
+  - lldp
+  - username
+  - enable secret
+  - aaa
+    vrf
+    access-group
